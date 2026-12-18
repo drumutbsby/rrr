@@ -36,7 +36,8 @@ veriyi hazırla → kısa ön uçuş → eğitim → ölçüm → sonuçları Dr
 | Ayraç token'ları | Qwen `<\\|fim_*\\|>`, `<\\|box_*\\|>` | Bilge ayrılmış token 2–6 | Qwen token'ları Bilge sözlüğünde yok |
 | `special_embeddings` | 0 | 1 | Bilge'nin ayrılmış token'ları eğitilmemiş; gömmeleri de öğrenilmeli |
 | `epochs` | 1 | 2 | Kev'in kendi 9B tarifi 2 tur kullanıyor (27B'de 2 tur zarar vermişti) |
-| `max_state` | 1024 | 4096 | Panel durumlarının %24'ü 1024 token'ı aşıyor; 9B'de bellek buna yetiyor |
+
+Eğitim verisi Algebra V1.1 ile aynıdır: Drive'daki `tkm/kev_v5/train.jsonl`. `max_state` de V1.1'deki gibi 1024.
 
 **Sınır:** Bu hat küçük bir sahte modelle (Bilge tokenizer'ı + rastgele ağırlıklı Qwen3 mimarisi) CPU'da uçtan uca
 denendi. Gerçek Bilge-9B ağırlıklarıyla GPU'da henüz çalıştırılmadı; ilk gerçek koşu Ön Uçuş hücresidir.
@@ -52,12 +53,12 @@ TABAN_HUB    = "BILGEM-AI/Bilge-9B-base"
 TABAN_DRIVE  = f"{DRIVE}/modeller/Bilge-9B-base"      # modelin kalıcı kopyası (yaklaşık 17 GB)
 TABAN_YEREL  = "/content/Bilge-9B-base"               # hızlı yerel disk kopyası; kontrol noktası bu yolu kaydeder
 CALISMA      = f"{DRIVE}/bilge_kev"                   # koşular, günlükler, ölçümler
-KOSU_ADI     = "bilge9b_kev_e2_ms4096_s42"
+KOSU_ADI     = "bilge9b_kevv5_e2_ms1024_s42"
 
-# Eğitim verisi:
-#   "panel"  -> sunum deposundaki panelin eğitim dilimi (test kümeleriyle durum metni paylaşan satırlar çıkarılır)
-#   dosya yolu -> Kev biçimli kendi train.jsonl dosyan, örn. f"{DRIVE}/tkm/kev_v5/train.jsonl" (Algebra V1.1 verisi)
-VERI_KAYNAGI = "panel"
+# Eğitim verisi: Algebra V1.1'in eğitildiği Kev veri kümesi (klasör: train.jsonl, SATIR, SHA256, META.json, dev/).
+# Klasör burada değilse Veri hücresi Drive'da "kev_v5" adlı klasörü arar ve bulduğu yolu yazar.
+#   "panel" yazarsan -> sunum deposundaki panelin eğitim dilimi kullanılır (kev_v5 yoksa yedek; daha az satır)
+VERI_KAYNAGI = f"{DRIVE}/tkm/kev_v5"
 
 KEV_DEPO   = "https://github.com/jaredpalmer/kev.git"
 KEV_SURUM  = "3e1cd3bb588a388a06827443380befece23e68c7"   # Algebra'nın sabitlediği Kev sürümü (kev_ref_3e1cd3bb)
@@ -75,7 +76,7 @@ EGITIM = {
     "dtype": "bf16", "weights_dtype": "bf16", "checkpointing": 1,
     "head_dim": 256, "lora_targets": "all",
     "p_none": 0.1, "p_none_distract": 0.12, "p_distract": 0.15, "p_none_pair": 0.25,
-    "max_state": 4096,           # V1.1: 1024
+    "max_state": 1024,           # V1.1 ile aynı; "panel" verisinde 4096 yap (durumların %24'ü 1024'ü aşıyor)
     "special_embeddings": 1,     # V1.1: 0 (Bilge için gerekli)
     "seed": 42,
 }
@@ -107,7 +108,7 @@ gpu = subprocess.run("nvidia-smi --query-gpu=name,memory.total --format=csv,nohe
 print("GPU:", gpu or "YOK")
 assert gpu, "GPU yok: Çalışma zamanı > Çalışma zamanı türünü değiştir > A100 ya da H100 seçin"
 gpu_gb = int(gpu.split(",")[1].strip().split()[0]) / 1024
-assert gpu_gb >= 38, f"{gpu_gb:.0f} GB bellek az: Bilge-9B bf16 + max_state 4096 için A100 40 GB ya da üstü gerekir"
+assert gpu_gb >= 38, f"{gpu_gb:.0f} GB bellek az: Bilge-9B bf16 eğitimi için A100 40 GB ya da üstü gerekir"
 bos = shutil.disk_usage("/content").free / 2**30
 print(f"/content boş alan: {bos:.0f} GB")
 ''')
@@ -175,19 +176,70 @@ calistir([KEV_PY, f"{ARAC}/kev_bilge_yama.py", "dogrula", TABAN_YEREL])
 md("""
 ## 5. Veri
 
-Panelin 112.328 satırı Kev biçimine çevrilir. Test kümeleri: `dev`, `gel`, `gel2`, `arkadas` ve Algebra V1.1'in
-görmediği 20.000 havuz satırı (`train_gorulmemis`). `VERI_KAYNAGI = "panel"` ise eğitim, havuzun geri kalanından
-yapılır; durum metni herhangi bir test kümesiyle ortak olan satırlar eğitimden çıkarılır.
+**Test:** Panelin 112.328 satırı Kev biçimine çevrilir: `dev`, `gel`, `gel2`, `arkadas` ve Algebra V1.1'in
+görmediği 20.000 havuz satırı (`train_gorulmemis`).
+
+**Eğitim:** Drive'daki `kev_v5/train.jsonl`. Hücre dosyayı bulur, varsa `SHA256` ile bütünlüğünü denetler, biçimini
+Kev'in kendi okuyucusuyla sınar ve eğitim durum metinlerinin test kümeleriyle **birebir çakışmasını** sayar.
+Çakışma eğitimi durdurmaz (Algebra V1.1 de aynı veriyi gördü, kıyas simetrik kalır) ama sonuç yorumlanırken bilinmeli.
 """)
 kod('''
 if not Path("/content/sunum").exists():
     calistir(f"git clone -q --depth 1 -b {PANEL_DAL} {PANEL_DEPO} /content/sunum")
 if not Path(VERI, "gel2.jsonl").exists():
     calistir([sys.executable, f"{ARAC}/panel_to_kev.py", "/content/sunum/docs/tkm_full", VERI])
-EGITIM_VERISI = f"{VERI}/train_egitim.jsonl" if VERI_KAYNAGI == "panel" else VERI_KAYNAGI
+
+import hashlib
+
+def durum_ozeti(metin):
+    if not isinstance(metin, str):
+        metin = json.dumps(metin, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(" ".join(metin.casefold().split()).encode()).hexdigest()
+
+if VERI_KAYNAGI == "panel":
+    EGITIM_VERISI = f"{VERI}/train_egitim.jsonl"
+else:
+    kaynak = Path(VERI_KAYNAGI)
+    if kaynak.is_file():
+        kaynak = kaynak.parent
+    if not (kaynak / "train.jsonl").exists():
+        print(f"{kaynak}/train.jsonl yok; Drive'da '{kaynak.name}' aranıyor (bir iki dakika sürebilir)...")
+        adaylar = sorted(p.parent for p in Path(DRIVE).glob(f"**/{kaynak.name}/train.jsonl"))
+        if not adaylar:
+            mevcut = sorted({str(p.parent) for p in Path(DRIVE).glob("tkm/kev_v*/train.jsonl")})
+            raise FileNotFoundError(f"'{kaynak.name}/train.jsonl' Drive'da bulunamadı. tkm altında bulunan Kev kümeleri: {mevcut or 'yok'}. "
+                                    "Ayarlar'da VERI_KAYNAGI'nı doğru klasöre çevir ya da 'panel' yap.")
+        kaynak = adaylar[0]
+        print("bulundu:", kaynak, "" if len(adaylar) == 1 else f"(diğer adaylar: {[str(a) for a in adaylar[1:]]})")
+    # Drive'dan okumak yavaş ve kesintiye açık: yerel diske kopyala
+    EGITIM_VERISI = f"/content/{kaynak.name}_train.jsonl"
+    shutil.copyfile(kaynak / "train.jsonl", EGITIM_VERISI)
+    sha = hashlib.sha256(open(EGITIM_VERISI, "rb").read()).hexdigest()
+    print("train.jsonl sha256:", sha)
+    if (kaynak / "SHA256").exists():
+        kayitli = [s.split()[0] for s in open(kaynak / "SHA256", encoding="utf-8")
+                   if s.strip() and s.split()[-1].lstrip("*").removeprefix("./") == "train.jsonl"]
+        assert not kayitli or sha in kayitli, f"train.jsonl bozuk: SHA256 dosyasındaki değer {kayitli} ile uyuşmuyor"
+        print("SHA256 dosyasıyla uyum:", "tamam" if kayitli else "SHA256 içinde train.jsonl satırı yok, denetlenemedi")
+    if (kaynak / "META.json").exists():
+        print("META:", json.dumps(json.load(open(kaynak / "META.json", encoding="utf-8")), ensure_ascii=False)[:600])
+
 assert Path(EGITIM_VERISI).exists(), f"eğitim verisi yok: {EGITIM_VERISI}"
-n_egitim = sum(1 for _ in open(EGITIM_VERISI, encoding="utf-8"))
+# Biçimi Kev'in kendi okuyucusuyla sına (etiketsiz soru, boş kayıt vb. burada hata verir) ve tip dağılımını yaz
+calistir([KEV_PY, "-c", "import sys, collections; from kev.data import load_records, materialize; "
+          "r = load_records(sys.argv[1]); [materialize(x) for x in r[:500]]; "
+          "print(len(r), 'kayıt |', sum(len(x['questions']) for x in r), 'soru |', "
+          "dict(collections.Counter(q['type'] for x in r for q in x['questions'].values())))", EGITIM_VERISI], cwd=KEV)
+n_egitim = sum(1 for s in open(EGITIM_VERISI, encoding="utf-8") if s.strip())
 print("eğitim verisi:", EGITIM_VERISI, "|", n_egitim, "satır")
+
+# Eğitim durum metinleri test kümelerinde birebir geçiyor mu?
+egitim_durum = {durum_ozeti(json.loads(s)["state"]) for s in open(EGITIM_VERISI, encoding="utf-8") if s.strip()}
+print(f"\\neğitimde {len(egitim_durum)} farklı durum metni; test kümeleriyle birebir çakışma:")
+for k in OLCUM_KUMELERI:
+    satirlar = [json.loads(s) for s in open(f"{VERI}/{k}.jsonl", encoding="utf-8")]
+    ortak = sum(durum_ozeti(r["state"]) in egitim_durum for r in satirlar)
+    print(f"  {k:17s} {ortak:6d} / {len(satirlar)} satır ({100 * ortak / len(satirlar):.1f}%)" + ("   <-- UYARI: bu kümede sonuç iyimser olabilir" if ortak else ""))
 ''')
 
 md("""
@@ -195,7 +247,7 @@ md("""
 
 Gerçek ağırlıklarla 24 eğitim adımı ve 40 satırlık ölçüm yapar. Amaç: hattın GPU'da çalıştığını görmek ve
 tam eğitimin süresini tahmin etmek. **Kev'de LoRA eğitimi yarıda kalırsa kaldığı yerden sürdürülemez**;
-tahmini süre oturum sınırına sığmıyorsa `epochs` ya da `max_state` değerini düşür.
+tahmini süre oturum sınırına sığmıyorsa `epochs` değerini 1 yap.
 """)
 kod('''
 def egitim_komutu(cikis, ek=()):
@@ -256,8 +308,10 @@ md("""
 
 - **Tohum gürültüsü:** tek koşu ±1–2 puan oynar. Karar vermeden önce `seed` 43 ve 44 ile iki koşu daha yap
   (`KOSU_ADI` ve `EGITIM["seed"]` değiştir).
-- **Algebra verisiyle birebir kıyas:** `VERI_KAYNAGI`'nı Drive'daki `kev_v5/train.jsonl` yoluna çevir; bu, Algebra V1.1'in
-  eğitildiği veridir. Sızıntı taramasını (`kev_sizinti_tara.py`) o veri için ayrıca çalıştır.
+- **Sızıntı:** Veri hücresi yalnızca birebir aynı durum metnini sayar. Yakın kopyalar için kendi 8-gram taramanı
+  (`kev_sizinti_tara.py`) bu veri + panel kümeleri için ayrıca çalıştır.
+- **V1.2 ile kıyas:** Paneldeki karşılaştırma sütunu Algebra V1.1'dir. V1.2 çorbası `kev_v20` × üç tohumla eğitildi;
+  onunla kıyas için `VERI_KAYNAGI`'nı `kev_v20` klasörüne çevirip 42/43/44 tohumlarını koştur.
 - **Hesap katmanı:** Bu defter yalnızca modeli ölçer. Algebra V1.2.0'ın GEL-2'deki büyük kazancı hesap katmanından
   geliyor; aynı katmanı Bilge'nin önüne koyup "melez" ölçümü ayrıca yap.
 - **Kapasite denemesi:** `lora` 32/64 ya da `--full_ft 1` (H100 80 GB) ayrı koşular olarak denenebilir; Kev'in kendi
