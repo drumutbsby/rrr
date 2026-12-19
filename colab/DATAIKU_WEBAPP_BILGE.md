@@ -83,3 +83,34 @@ Sonrası (`SICAKLIK_devT.json` okuma, `d.update(...)`) aynen kalır; Colab beti�
   (ayrı süreçlerde) çalışmalı; bugünkü "ayrı webapp + ayrı klasör" düzeni bunu zaten sağlıyor.
 - **Eşdeğerlik sınaması:** Dataiku'da `model_notebook_testi.py` benzeri bir defterle birkaç panel satırının logitlerini
   Colab'daki `olcum/tahmin_*.jsonl` değerleriyle karşılaştır; bf16 yuvarlaması dışında fark olmamalı.
+
+## 4. Ön yüz (JS / HTML / CSS)
+
+İşlev açısından değişiklik gerekmez: ön yüz yalnızca `/api/durum`, `/api/karar`, `/api/toplu` uçlarıyla konuşur ve
+model anahtarı olarak `tkm_27b` gönderir. Arka uçta `_model` sözlüğünün anahtarı aynı kaldığı sürece `<option value="tkm_27b">`
+değeri de aynı kalmalıdır; yalnızca görünen etiket değişir. CSS'e dokunulmaz.
+
+Değişecek görünen metinler:
+
+| Dosya | Yer | Şimdi | Bilge için |
+|---|---|---|---|
+| HTML | `.baslik` | `Algebra V1.2.0 - Karar Motoru` | ürün adın + sürüm |
+| HTML | `<option value="tkm_27b">` etiketi | `Algebra V1.2.0 (27B, CPU)` | yeni model adı (9B) |
+| HTML | kılavuz, son ipucu | "CPU'da bir istek (3 soru) için 30-40 sn" | Bilge'de ölçülen süre (ölçülmeden yazma) |
+| HTML | alt bilgi | "3 tohum çorbası + hesap katmanı 2.0.0", `MODEL_KARTI_27B_v1.2.md` | Bilge koşusunun tanımı ve model kartı |
+| JS | `durumYukle` | `"yükleniyor… (27B: birkaç dakika)"`, `"Algebra V1.2.0 yüklenemedi: "` | model adından bağımsız metin |
+| JS | `kararVer` | `"27B CPU'da hesaplıyor… (dakikalar sürebilir)"` | model adından bağımsız metin |
+| JS | `sonucCiz` | `"Algebra V1.2.0 · " + r.ms`, `" · state ≤ 1024 token"` | model adı; 1024 ifadesi kaldırılır |
+
+Öneri: model adını JS'e gömmek yerine `/api/durum` yanıtındaki `d.tkm_27b.ad` alanından oku (`durumYukle` içinde bir
+değişkene al, `sonucCiz` ve hata metninde onu kullan). Böylece aynı JS dosyası Algebra ve Bilge webapp'lerinde
+değişmeden çalışır; yalnızca arka uçtaki `ad` metni farklı olur.
+
+Gövdeden bağımsız, mevcut iki tutarsızlık:
+
+- Toplu mod kutusu "en fazla 50" diyor; arka uç 27B için ilk 10 senaryoyu alıp gerisini sessizce atıyor.
+- `" · state ≤ 1024 token"` ifadesi yanlış: arka uç `SERVING_CONTEXT` kullanıyor, 1024 eğitim sınırıydı.
+
+Lisans: Bilge Community License, modeli kullanan **kamuya açık** ürün ve hizmetlerde "Built with Bilge" (ya da
+"Bilge ile geliştirilmiştir") notunu ve lisans bağlantısını ister; türev model adı kendi adınla başlamalı, "Bilge"
+ikinci sırada kalmalıdır. Kapalı devre iç webapp kamuya açık değildir; model Hugging Face'e konursa bu şartlar geçerli olur.
