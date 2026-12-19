@@ -21,7 +21,8 @@ Kanıt izi (her aşama için, Drive'da -> Drive masaüstü uygulamasıyla PC'ye 
   KAYIT/ortam/            Kev sürümü, yama farkı, paket listesi, GPU, taban model sha256
   KAYIT/pc/               PC'deki yükleme betiğinin kaydı (indirilen dosyaların sha256'ları) — pc_yukle.ps1 yazar
   deneyler/<ad>/          KANIT.json (girdi/çıktı sha256'ları), training_config.json, günlükler,
-                          kontrol_noktasi/ (LoRA + head.pt), olcum/ (ham logitler, SONUC.md, SONUC.json)
+                          kontrol_noktasi/ (LoRA + head.pt + SICAKLIK_devT.json; webapp'e konacak klasör),
+                          olcum/ (ham logitler, SONUC.md, SONUC.json)
 
 Algebra V1.1 tarifinden bilinçli sapmalar (TARIF içinde işaretli):
   ayraç token'ları  Qwen <|fim_*|>/<|box_*|>  ->  Bilge ayrılmış token 2..6 (Qwen token'ları Bilge sözlüğünde yok)
@@ -44,7 +45,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-KUMANDA_SURUM = "1.0"
+KUMANDA_SURUM = "1.1"
 
 # =============================================================================================
 # 1. AYARLAR  (ortam değişkenleri yalnızca yerel deneme içindir; Colab'da varsayılanlar geçerli)
@@ -787,6 +788,10 @@ class Deney:
                   "--limit", str(OLCUM_LIMIT), "--veri", *[f"{VERI}/{k}.jsonl" for k in OLCUM_KUMELERI]], cwd=KEV, gunluk=self.dizin / "gunluk_olcum.log")
         calistir([sys.executable, str(BU_DOSYA), "_ozet", "--cikis", str(cikis), "--baslik", f"Bilge-9B (Kev) · {self.ad}"])
         s = json_oku(cikis / "SONUC.json", {})
+        # Dataiku webapp'i (Halk'ın Kararı arka ucu) sıcaklığı koşu klasöründeki bu dosyadan, "T_yeni" anahtarıyla okur
+        if s.get("sicaklik_kumesi") and not OLCUM_LIMIT:
+            json_yaz(self.dizin / "kontrol_noktasi" / "SICAKLIK_devT.json",
+                     {"T_yeni": s["sicaklik"], "kume": s["sicaklik_kumesi"], "deney": self.ad, "zaman": simdi(), "kod_sha256": KOD_SHA})
         ozet = {k: v["dogruluk"] for k, v in s.get("kume", {}).items()}
         v11 = {k: next((e["fark"] for e in es if e["sistem"] == "Algebra V1.1"), None) for k, es in s.get("esli", {}).items()}
         self.isaretle("olcum", dogruluk=json.dumps(ozet, ensure_ascii=False), algebra_v11_farki=json.dumps(v11, ensure_ascii=False),
