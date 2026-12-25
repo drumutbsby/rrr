@@ -30,7 +30,9 @@ FOLDER_27B = os.environ.get("TKM27B_FOLDER", "BILGE_TABAN")          # içinde B
 FOLDER_27B_RUN = os.environ.get("TKM27B_RUN_FOLDER", "BilgeV1")
 MODEL_27B_ALT = os.environ.get("TKM27B_RUN", "Bilge_D01")
 TABAN_ALT = os.environ.get("BILGE_TABAN_ALT", "Bilge-9B-base")       # YENİ
-BILGE_AYRAC = [f"<|bilge_reserved_special_token_{i}|>" for i in (2, 3, 4, 5, 6)]   # YENİ
+# YENİ: ayraçlar dağıtılan KOŞUYA aittir (deneyler/<ad>/TANIM.json). D02 için ilk ayraç <|im_start|>;
+# D01 için beşi de ayrılmış token 2..6 idi. Yanlış liste hata vermez, sessizce bozuk sonuç üretir.
+BILGE_AYRAC = ["<|im_start|>"] + [f"<|bilge_reserved_special_token_{i}|>" for i in (3, 4, 5, 6)]   # D02
 ```
 
 `_durum["tkm_27b"]["ad"]` metnini de Bilge koşusunun adına çevir.
@@ -114,3 +116,13 @@ Gövdeden bağımsız, mevcut iki tutarsızlık:
 Lisans: Bilge Community License, modeli kullanan **kamuya açık** ürün ve hizmetlerde "Built with Bilge" (ya da
 "Bilge ile geliştirilmiştir") notunu ve lisans bağlantısını ister; türev model adı kendi adınla başlamalı, "Bilge"
 ikinci sırada kalmalıdır. Kapalı devre iç webapp kamuya açık değildir; model Hugging Face'e konursa bu şartlar geçerli olur.
+
+## 5. Dönüştürücü
+
+`bilge_webapp_donustur.py`, bu nottaki değişiklikleri mevcut dört dosyaya uygular ve sonucu ayrı bir klasöre yazar
+(kaynaklara dokunmaz; bir değişiklik beklenen sayıda eşleşmezse hiçbir şey yazmaz). Varsayılanları D02 koşusuna göredir.
+Yalnızca yapıştırılan koddan alınmış örnek satırlarla denendi; gerçek dosyaların tamamı üzerinde çalıştırılmadı.
+
+```bash
+python bilge_webapp_donustur.py <webapp_klasoru> <cikis_klasoru> --ad "Algebra-Bilge-9B-Decision" --kosu Bilge_D02
+```
